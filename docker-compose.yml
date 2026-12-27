@@ -1,3 +1,5 @@
+version: '3.8'
+
 services:
   postgres:
     image: postgres:15
@@ -12,7 +14,7 @@ services:
       # Keep Postgres lean on a 2 GB VPS
     command: postgres -c shared_buffers=128MB -c max_connections=30 -c work_mem=8MB
     ports:
-      - "${EXTERNAL_DB_PORT:-5533}:5432"
+      - "${EXTERNAL_DB_PORT}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -38,9 +40,9 @@ services:
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
       DB_HOST: postgres
-      DB_PORT: ${DB_PORT:-5432}
+      DB_PORT: ${DB_PORT}
       MINIO_ENDPOINT: minio:9000
-      MINIO_USE_SSL: ${MINIO_USE_SSL:-false}
+      MINIO_USE_SSL: ${MINIO_USE_SSL}
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,7 +69,7 @@ services:
       RUSTFS_ACCESS_KEY: ${MINIO_ACCESS_KEY}
       RUSTFS_SECRET_KEY: ${MINIO_SECRET_KEY}
     ports:
-      - "${EXTERNAL_MINIO_PORT:-9000}:9000"
+      - "${EXTERNAL_MINIO_PORT}:9000"
       - "127.0.0.1:9001:9001" # console only from localhost
     volumes:
       - rustfs_data:/data
