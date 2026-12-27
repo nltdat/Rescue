@@ -2,19 +2,25 @@ services:
   postgres:
     image: postgres:15
     container_name: rescue-db
-    restart: always
+    restart: unless-stopped
     env_file:
       - .env
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # Keep Postgres lean on a 2 GB VPS
+    command: postgres -c shared_buffers=128MB -c max_connections=30 -c work_mem=8MB
     ports:
       - "${EXTERNAL_DB_PORT:-5533}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - rescue-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -24,74 +30,82 @@ services:
   web:
     build: .
     container_name: rescue-server
-    command: >
-      sh -c "python manage.py makemigrations &&
-             python manage.py migrate &&
-             python manage.py runserver 0.0.0.0:8000"
-    volumes:
-      - .:/app
-    ports:
-      - "8000:8000"
+    restart: unless-stopped
     env_file:
       - .env
     environment:
       DB_NAME: ${DB_NAME}
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
-      DB_HOST: ${DB_HOST}
-      DB_PORT: ${DB_PORT}
+      DB_HOST: postgres
+      DB_PORT: ${DB_PORT:-5432}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_USE_SSL: ${MINIO_USE_SSL:-false}
     depends_on:
       postgres:
         condition: service_healthy
+      minio:
+        condition: service_healthy
     networks:
       - rescue-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
-  pgadmin:
-    container_name: rescue-pgadmin
-    image: dpage/pgadmin4:latest
-    restart: always
+  minio:
+    image: rustfs/rustfs:latest
+    container_name: rescue-minio
+    restart: unless-stopped
     env_file:
       - .env
     environment:
-      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
-      PGADMIN_CONFIG_SERVER_MODE: "False"
-    volumes:
-      - pgadmin_data:/var/lib/pgadmin
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${MINIO_SECRET_KEY}
     ports:
-      - "5050:80"
+      - "${EXTERNAL_MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:9001:9001" # console only from localhost
+    volumes:
+      - rustfs_data:/data
+    networks:
+      - rescue-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Reverse proxy: expose :80 only. Swap Caddyfile for your domain later
+  # to get free HTTPS automatically.
+  caddy:
+    image: caddy:latest
+    container_name: rescue-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
     networks:
       - rescue-network
     depends_on:
-      - postgres
-
-  minio:
-    image: minio/minio:latest
-    container_name: rescue-minio
-    restart: always
-    env_file:
-      - .env
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-    command: server /data --console-address ":9001"
-    ports:
-      - "9000:9000"  # API
-      - "9001:9001"  # Console
-    volumes:
-      - minio_data:/data
-    networks:
-      - rescue-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 20s
-      retries: 3
+      - web
 
 volumes:
   postgres_data:
-  pgadmin_data:
-  minio_data:
+  rustfs_data:
+  caddy_data:
+  caddy_config:
 
 networks:
   rescue-network:

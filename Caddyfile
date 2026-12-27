@@ -1,0 +1,7 @@
+# Plain HTTP on :80, works with a bare IP.
+# When you have a domain, replace :80 with the domain (e.g. api.example.com)
+# and Caddy will issue a free HTTPS certificate automatically.
+:80 {
+	reverse_proxy web:8000
+	encode gzip
+}

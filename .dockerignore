@@ -1,0 +1,12 @@
+.git
+.github
+.perch
+**/.perch
+.env
+__pycache__
+*.py[codz]
+db.sqlite3
+staticfiles/
+.venv
+venv
+node_modules
